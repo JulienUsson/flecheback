@@ -419,3 +419,52 @@ select {
     padding: 0 14px;
   }
 }
+
+.gaze {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--panel);
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.gaze .dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.gaze[data-state="looking"] {
+  background: rgba(46, 160, 67, 0.9);
+}
+
+.gaze[data-state="looking"] .dot {
+  background: #fff;
+}
+
+.gaze[data-state="loading"] .dot {
+  background: var(--accent);
+  animation: pulse 1s ease-in-out infinite;
+}
+
+.gaze[data-state="error"] .dot {
+  background: var(--red);
+}
+
+.hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+dialog .error {
+  margin: 0;
+  color: var(--red);
+  font-size: 14px;
+}

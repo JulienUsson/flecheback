@@ -1,9 +1,17 @@
+import { compactPose, createPoseDetector, drawPose, headYaw } from "./pose.js";
+
 const QUALITIES = { 480: [854, 480], 720: [1280, 720], 1080: [1920, 1080] };
 const REVIEW_BEFORE = 10;
 const MIN_DELAY = 1;
 const MAX_DELAY = 30;
 const JPEG_QUALITY = 0.8;
 const RING = 276.46;
+const POSE_MAX_FPS = 15;
+const POSE_TTL = 150;
+const POSE_TOO_SLOW = 250;
+const LOOK_ENTER = 30;
+const LOOK_EXIT = 45;
+const LOOK_HOLD = 500;
 
 const $ = (id) => document.getElementById(id);
 const live = $("live");
@@ -26,6 +34,7 @@ const settings = {
   mirror: stored("mirror", "0") === "1",
   showLive: stored("showLive", "1") === "1",
   deviceId: stored("deviceId", ""),
+  auto: stored("auto", "0") === "1",
 };
 
 let stream = null;
@@ -43,6 +52,19 @@ let wakeLock = null;
 let started = false;
 let lastStats = 0;
 let hiddenAt = 0;
+let detector = null;
+let detectorLoading = null;
+let autoError = "";
+let lastPose = null;
+let lastPoseAt = 0;
+let lastDetect = 0;
+let lastPoseTs = 0;
+let detectCost = 0;
+let detectCosts = [];
+let poseTimes = [];
+let yaw = null;
+let looking = false;
+let lookSince = 0;
 
 function frameAt(list, t) {
   let lo = 0;
@@ -74,11 +96,12 @@ function captureFrame(t) {
   }
   grabCtx.drawImage(live, 0, 0, w, h);
   const gen = generation;
+  const pose = settings.auto && lastPose && t - lastPoseAt < Math.max(POSE_TTL, poseInterval() * 1.5) ? lastPose : null;
   encoding++;
   grab.toBlob(
     (blob) => {
       encoding--;
-      if (blob && gen === generation) addFrame({ t, blob });
+      if (blob && gen === generation) addFrame({ t, blob, pose });
     },
     "image/jpeg",
     JPEG_QUALITY,
@@ -117,7 +140,7 @@ async function decodeLoop() {
     const frame = wanted;
     const bitmap = await createImageBitmap(frame.blob).catch(() => null);
     if (bitmap) {
-      paint(bitmap);
+      paint(bitmap, frame);
       bitmap.close();
     }
     shown = frame;
@@ -125,7 +148,7 @@ async function decodeLoop() {
   decoding = false;
 }
 
-function paint(img) {
+function paint(img, frame) {
   const cw = view.width;
   const ch = view.height;
   const scale = Math.min(cw / img.width, ch / img.height);
@@ -136,6 +159,9 @@ function paint(img) {
   ctx.fillRect(0, 0, cw, ch);
   if (settings.mirror) ctx.setTransform(-1, 0, 0, 1, cw, 0);
   ctx.drawImage(img, (cw - w) / 2, (ch - h) / 2, w, h);
+  if (settings.auto && frame?.pose && detector) {
+    drawPose(ctx, frame.pose, detector.connections, (cw - w) / 2, (ch - h) / 2, w, h, Math.max(1, cw / 900));
+  }
 }
 
 function resize() {
@@ -148,6 +174,9 @@ function resize() {
 function tick(now) {
   requestAnimationFrame(tick);
   if (!stream) return;
+  if (settings.auto && detector && now - lastDetect >= poseInterval() && live.readyState >= 2) {
+    detectPose(now);
+  }
   const interval = 1000 / settings.fps;
   if (now >= nextCapture - 4 && encoding < 3 && live.readyState >= 2) {
     nextCapture = now - nextCapture > interval ? now + interval : nextCapture + interval;
@@ -158,7 +187,134 @@ function tick(now) {
   if (now - lastStats > 500) {
     lastStats = now;
     updateStats();
+    updateAutoHud();
   }
+}
+
+function poseInterval() {
+  return Math.max(1000 / POSE_MAX_FPS, detectCost * 2.5);
+}
+
+function detectPose(now) {
+  const ts = Math.max(Math.round(now), lastPoseTs + 1);
+  lastPoseTs = ts;
+  lastDetect = now;
+  const t0 = performance.now();
+  let result;
+  try {
+    result = detector.landmarker.detectForVideo(live, ts);
+  } catch (err) {
+    failAuto(err);
+    return;
+  }
+  detectCosts.push(performance.now() - t0);
+  if (detectCosts.length > 10) detectCosts.shift();
+  detectCost = detectCosts.reduce((a, b) => a + b, 0) / detectCosts.length;
+  if (detectCosts.length >= 4 && detectCost > POSE_TOO_SLOW) {
+    tooSlow();
+    return;
+  }
+  poseTimes.push(now);
+  while (poseTimes[0] < now - 1000) poseTimes.shift();
+  const landmarks = result.landmarks?.[0];
+  lastPose = landmarks ? compactPose(landmarks) : null;
+  lastPoseAt = now;
+  updateLook(lastPose ? headYaw(lastPose) : null, now);
+}
+
+function updateLook(value, now) {
+  yaw = value === null ? null : yaw === null ? value : yaw * 0.6 + value * 0.4;
+  const wants = yaw !== null && yaw < (looking ? LOOK_EXIT : LOOK_ENTER);
+  if (wants === looking) {
+    lookSince = 0;
+    return;
+  }
+  if (!lookSince) lookSince = now;
+  if (now - lookSince >= (wants ? LOOK_HOLD : 300)) {
+    looking = wants;
+    lookSince = 0;
+    updateAutoHud();
+  }
+}
+
+function updateAutoHud() {
+  const gaze = $("gaze");
+  gaze.hidden = !settings.auto;
+  if (!settings.auto) return;
+  let text;
+  let state;
+  if (autoError) {
+    text = "Mode auto indisponible";
+    state = "error";
+  } else if (!detector) {
+    text = "Chargement du mode auto…";
+    state = "loading";
+  } else if (!lastPose || performance.now() - lastPoseAt > 1000) {
+    text = "Aucun archer détecté";
+    state = "none";
+  } else if (yaw === null) {
+    text = "Visage non visible";
+    state = "away";
+  } else {
+    text = `${looking ? "Regarde l'écran" : "De profil"} · ${Math.round(yaw)}°`;
+    state = looking ? "looking" : "away";
+  }
+  gaze.dataset.state = state;
+  $("gaze-text").textContent = text;
+}
+
+async function setAuto(on) {
+  settings.auto = on;
+  store("auto", on ? 1 : 0);
+  $("auto-check").checked = on;
+  autoError = "";
+  $("auto-error").hidden = true;
+  lastPose = null;
+  yaw = null;
+  looking = false;
+  shown = null;
+  updateAutoHud();
+  if (!on || detector) return;
+  detectorLoading ??= createPoseDetector();
+  try {
+    detector = await detectorLoading;
+  } catch (err) {
+    detectorLoading = null;
+    failAuto(err);
+  }
+  updateAutoHud();
+}
+
+async function tooSlow() {
+  const previous = detector;
+  const cost = Math.round(detectCost);
+  detector = null;
+  detectorLoading = null;
+  detectCosts = [];
+  detectCost = 0;
+  previous.landmarker.close();
+  if (previous.delegate === "CPU") {
+    failAuto(new Error(`appareil trop lent (${cost} ms par image)`));
+    return;
+  }
+  updateAutoHud();
+  detectorLoading = createPoseDetector("CPU");
+  try {
+    detector = await detectorLoading;
+  } catch (err) {
+    detectorLoading = null;
+    failAuto(err);
+  }
+  updateAutoHud();
+}
+
+function failAuto(err) {
+  detector = null;
+  detectorLoading = null;
+  autoError = err?.message || String(err);
+  $("auto-error").textContent = `Mode auto indisponible : ${autoError}`;
+  $("auto-error").hidden = false;
+  updateAutoHud();
 }
 
 function tickDelayed(now) {
@@ -187,7 +343,8 @@ function updateStats() {
   }
   const span = (frames[frames.length - 1].t - frames[0].t) / 1000;
   const fps = span > 0 ? Math.round((frames.length - 1) / span) : 0;
-  $("stats").textContent = `${fps} i/s · ${Math.round(bytes / 1048576)} Mo`;
+  const pose = settings.auto && detector ? ` · squelette ${poseTimes.length} i/s, ${Math.round(detectCost)} ms` : "";
+  $("stats").textContent = `${fps} i/s · ${Math.round(bytes / 1048576)} Mo${pose}`;
 }
 
 function enterReview() {
@@ -440,6 +597,7 @@ $("mirror-check").addEventListener("change", (e) => {
   store("mirror", settings.mirror ? 1 : 0);
   applyMirror();
 });
+$("auto-check").addEventListener("change", (e) => setAuto(e.target.checked));
 $("live-check").addEventListener("change", (e) => {
   settings.showLive = e.target.checked;
   store("showLive", settings.showLive ? 1 : 0);
@@ -487,6 +645,7 @@ setDelay(settings.delay);
 applyMirror();
 applyLive();
 resize();
+setAuto(settings.auto);
 requestAnimationFrame(tick);
 
 if ("serviceWorker" in navigator) {

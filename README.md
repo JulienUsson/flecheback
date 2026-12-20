@@ -17,6 +17,23 @@ caméra avec X secondes de retard. On tire, on baisse l'arc, et on se regarde ti
 - Clavier (tablette/ordinateur) : `Espace` revoir / lecture, `←` `→` image par image,
   `Échap` reprendre, `+` `-` délai.
 
+## Mode auto (expérimental)
+
+À activer dans les Réglages. L'app détecte le squelette de l'archer avec
+[MediaPipe Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker),
+directement sur le téléphone :
+
+- le squelette est dessiné sur l'image en différé (côté gauche en jaune, côté droit en bleu) ;
+- un indicateur montre si l'archer **regarde l'écran** (tête de face) ou est **de profil**.
+  Ce signal ne dépend pas des yeux mais de la position du nez entre les oreilles, ce qui
+  reste fiable à plusieurs mètres. Il faut donc placer le téléphone nettement sur le côté.
+
+La bibliothèque (`vendor/mediapipe`, licence Apache 2.0, version 1.5.0 du paquet npm
+`@mediapipe/tasks-vision`) est servie par l'app. Le modèle « lite » est téléchargé depuis
+le serveur de Google la première fois, puis gardé en cache. Les analyses tournent à
+15 par seconde au plus, sur le GPU, avec repli sur le CPU si le GPU est absent ou trop
+lent ; si même le CPU est trop lent, le mode auto se désactive.
+
 ## Fonctionnement
 
 Les images de la caméra sont capturées sur un canvas puis compressées en JPEG (le

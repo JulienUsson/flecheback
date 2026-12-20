@@ -21,6 +21,7 @@
   <div class="hud">
     <div id="badge" class="badge"><span class="dot"></span><span id="badge-text">Différé 8 s</span></div>
     <div id="stats" class="stats"></div>
+    <div id="gaze" class="gaze" hidden><span class="dot"></span><span id="gaze-text"></span></div>
   </div>
   <div id="buffering" class="buffering" hidden>
     <div class="ring">
@@ -93,6 +94,11 @@
     </label>
     <label class="check"><input id="mirror-check" type="checkbox"> Effet miroir</label>
     <label class="check"><input id="live-check" type="checkbox"> Vignette en direct</label>
+    <div class="field">
+      <label class="check"><input id="auto-check" type="checkbox"> Mode auto (expérimental)</label>
+      <p class="hint">Affiche le squelette et détecte quand vous regardez l'écran. Le premier lancement télécharge environ 20 Mo.</p>
+      <p id="auto-error" class="error" hidden></p>
+    </div>
     <button value="close" class="primary">Fermer</button>
   </form>
 </dialog>
