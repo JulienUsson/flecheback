@@ -553,7 +553,7 @@ async function getStream() {
       store("deviceId", "");
     }
   }
-  return navigator.mediaDevices.getUserMedia({ audio: false, video: { ...video, facingMode: { ideal: "environment" } } });
+  return navigator.mediaDevices.getUserMedia({ audio: false, video: { ...video, facingMode: { ideal: "user" } } });
 }
 
 async function startCamera() {
