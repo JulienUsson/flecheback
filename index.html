@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f14">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Flèche-back">
+<title>Flèche-back</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main id="stage">
+  <canvas id="view"></canvas>
+  <video id="live" playsinline muted autoplay></video>
+  <div class="hud">
+    <div id="badge" class="badge"><span class="dot"></span><span id="badge-text">Différé 8 s</span></div>
+    <div id="stats" class="stats"></div>
+  </div>
+  <div id="buffering" class="buffering" hidden>
+    <div class="ring">
+      <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" class="track"/><circle id="buffer-progress" cx="50" cy="50" r="44" class="progress"/></svg>
+      <span id="buffer-left">8</span>
+    </div>
+    <p>Mise en mémoire…</p>
+  </div>
+  <nav id="controls" class="bar">
+    <button id="delay-minus" class="round" aria-label="Réduire le délai">−</button>
+    <button id="delay-value" class="value" aria-label="Délai">8 s</button>
+    <button id="delay-plus" class="round" aria-label="Augmenter le délai">+</button>
+    <button id="review-btn" class="primary"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>Revoir</button>
+    <button id="settings-btn" class="round" aria-label="Réglages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
+    <button id="fullscreen-btn" class="round" aria-label="Plein écran"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  </nav>
+  <nav id="review-bar" class="bar review" hidden>
+    <div class="row">
+      <input id="scrub" type="range" min="0" max="1000" step="1" value="0" aria-label="Position">
+      <span id="review-time" class="time">0,0 s</span>
+    </div>
+    <div class="row">
+      <button id="step-back" class="round" aria-label="Image précédente"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
+      <button id="play-btn" class="round primary" aria-label="Lecture"><svg id="play-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
+      <button id="step-fwd" class="round" aria-label="Image suivante"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg></button>
+      <div class="speeds">
+        <button data-speed="0.25">¼×</button>
+        <button data-speed="0.5">½×</button>
+        <button data-speed="1" class="active">1×</button>
+      </div>
+      <button id="resume-btn" class="primary">Reprendre</button>
+    </div>
+  </nav>
+</main>
+<section id="start" class="overlay">
+  <div class="card">
+    <img src="icons/icon.svg" alt="" width="96" height="96">
+    <h1>Flèche-back</h1>
+    <p>Posez le téléphone sur un trépied, tirez, puis regardez votre tir s'afficher avec quelques secondes de décalage.</p>
+    <button id="start-btn" class="primary big">Démarrer la caméra</button>
+    <p id="start-error" class="error" hidden></p>
+  </div>
+</section>
+<dialog id="settings">
+  <form method="dialog">
+    <h2>Réglages</h2>
+    <label class="field">
+      <span>Délai <output id="delay-out">8 s</output></span>
+      <input id="delay-range" type="range" min="1" max="30" step="1">
+    </label>
+    <label class="field">
+      <span>Caméra</span>
+      <select id="camera-select"></select>
+    </label>
+    <label class="field">
+      <span>Qualité</span>
+      <select id="quality-select">
+        <option value="480">480p — économe</option>
+        <option value="720">720p — recommandé</option>
+        <option value="1080">1080p — détaillé</option>
+      </select>
+    </label>
+    <label class="field">
+      <span>Images par seconde</span>
+      <select id="fps-select">
+        <option value="24">24</option>
+        <option value="30">30</option>
+        <option value="60">60 — ralenti plus fluide</option>
+      </select>
+    </label>
+    <label class="check"><input id="mirror-check" type="checkbox"> Effet miroir</label>
+    <label class="check"><input id="live-check" type="checkbox"> Vignette en direct</label>
+    <button value="close" class="primary">Fermer</button>
+  </form>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
