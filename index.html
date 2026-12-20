@@ -69,7 +69,7 @@
   <form method="dialog">
     <h2>Réglages</h2>
     <label class="field">
-      <span>Délai <output id="delay-out">8 s</output></span>
+      <span><span id="delay-label">Délai</span> <output id="delay-out">8 s</output></span>
       <input id="delay-range" type="range" min="1" max="30" step="1">
     </label>
     <label class="field">
@@ -94,11 +94,21 @@
     </label>
     <label class="check"><input id="mirror-check" type="checkbox"> Effet miroir</label>
     <label class="check"><input id="live-check" type="checkbox"> Vignette en direct</label>
+    <label class="check"><input id="skeleton-check" type="checkbox"> Afficher le squelette</label>
     <div class="field">
       <label class="check"><input id="auto-check" type="checkbox"> Mode auto (expérimental)</label>
-      <p class="hint">Affiche le squelette et détecte quand vous regardez l'écran. Le premier lancement télécharge environ 20 Mo.</p>
-      <p id="auto-error" class="error" hidden></p>
+      <p class="hint">Remplace le différé : l'écran montre le direct et rejoue les dernières secondes dès que vous le regardez. Placez le téléphone sur le côté.</p>
     </div>
+    <label class="field">
+      <span>Vitesse du replay auto</span>
+      <select id="replay-speed-select">
+        <option value="1">1× — normale</option>
+        <option value="0.5">½× — ralenti</option>
+        <option value="0.25">¼× — très ralenti</option>
+      </select>
+    </label>
+    <p class="hint">Le squelette et le mode auto utilisent la détection du corps : la première activation télécharge environ 20 Mo.</p>
+    <p id="pose-error" class="error" hidden></p>
     <button value="close" class="primary">Fermer</button>
   </form>
 </dialog>

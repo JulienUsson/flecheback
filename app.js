@@ -12,6 +12,8 @@ const POSE_TOO_SLOW = 250;
 const LOOK_ENTER = 30;
 const LOOK_EXIT = 45;
 const LOOK_HOLD = 500;
+const REPLAY_PAUSE = 700;
+const REPLAY_SPEEDS = [1, 0.5, 0.25];
 
 const $ = (id) => document.getElementById(id);
 const live = $("live");
@@ -35,6 +37,8 @@ const settings = {
   showLive: stored("showLive", "1") === "1",
   deviceId: stored("deviceId", ""),
   auto: stored("auto", "0") === "1",
+  skeleton: stored("skeleton", "0") === "1",
+  replaySpeed: REPLAY_SPEEDS.includes(Number(stored("replaySpeed", 0.5))) ? Number(stored("replaySpeed", 0.5)) : 0.5,
 };
 
 let stream = null;
@@ -54,7 +58,7 @@ let lastStats = 0;
 let hiddenAt = 0;
 let detector = null;
 let detectorLoading = null;
-let autoError = "";
+let poseError = "";
 let lastPose = null;
 let lastPoseAt = 0;
 let lastDetect = 0;
@@ -65,6 +69,9 @@ let poseTimes = [];
 let yaw = null;
 let looking = false;
 let lookSince = 0;
+let lookStartedAt = 0;
+let turnStart = 0;
+let autoReplay = null;
 
 function frameAt(list, t) {
   let lo = 0;
@@ -96,7 +103,7 @@ function captureFrame(t) {
   }
   grabCtx.drawImage(live, 0, 0, w, h);
   const gen = generation;
-  const pose = settings.auto && lastPose && t - lastPoseAt < Math.max(POSE_TTL, poseInterval() * 1.5) ? lastPose : null;
+  const pose = poseWanted() && lastPose && t - lastPoseAt < Math.max(POSE_TTL, poseInterval() * 1.5) ? lastPose : null;
   encoding++;
   grab.toBlob(
     (blob) => {
@@ -159,7 +166,7 @@ function paint(img, frame) {
   ctx.fillRect(0, 0, cw, ch);
   if (settings.mirror) ctx.setTransform(-1, 0, 0, 1, cw, 0);
   ctx.drawImage(img, (cw - w) / 2, (ch - h) / 2, w, h);
-  if (settings.auto && frame?.pose && detector) {
+  if (settings.skeleton && frame?.pose && detector) {
     drawPose(ctx, frame.pose, detector.connections, (cw - w) / 2, (ch - h) / 2, w, h, Math.max(1, cw / 900));
   }
 }
@@ -174,7 +181,7 @@ function resize() {
 function tick(now) {
   requestAnimationFrame(tick);
   if (!stream) return;
-  if (settings.auto && detector && now - lastDetect >= poseInterval() && live.readyState >= 2) {
+  if (poseWanted() && detector && now - lastDetect >= poseInterval() && live.readyState >= 2) {
     detectPose(now);
   }
   const interval = 1000 / settings.fps;
@@ -183,12 +190,17 @@ function tick(now) {
     captureFrame(now);
   }
   if (review) tickReview(now);
+  else if (settings.auto) tickAuto(now);
   else tickDelayed(now);
   if (now - lastStats > 500) {
     lastStats = now;
     updateStats();
-    updateAutoHud();
+    updatePoseHud();
   }
+}
+
+function poseWanted() {
+  return settings.auto || settings.skeleton;
 }
 
 function poseInterval() {
@@ -204,7 +216,7 @@ function detectPose(now) {
   try {
     result = detector.landmarker.detectForVideo(live, ts);
   } catch (err) {
-    failAuto(err);
+    failPose(err);
     return;
   }
   detectCosts.push(performance.now() - t0);
@@ -223,6 +235,10 @@ function detectPose(now) {
 }
 
 function updateLook(value, now) {
+  if (!looking) {
+    if (value !== null && value < LOOK_EXIT) turnStart ||= now - poseInterval();
+    else turnStart = 0;
+  }
   yaw = value === null ? null : yaw === null ? value : yaw * 0.6 + value * 0.4;
   const wants = yaw !== null && yaw < (looking ? LOOK_EXIT : LOOK_ENTER);
   if (wants === looking) {
@@ -232,23 +248,28 @@ function updateLook(value, now) {
   if (!lookSince) lookSince = now;
   if (now - lookSince >= (wants ? LOOK_HOLD : 300)) {
     looking = wants;
+    if (looking) lookStartedAt = turnStart || lookSince;
+    turnStart = 0;
     lookSince = 0;
-    updateAutoHud();
+    updatePoseHud();
+    updateBadge();
   }
 }
 
-function updateAutoHud() {
+function updatePoseHud() {
   const gaze = $("gaze");
-  gaze.hidden = !settings.auto;
-  if (!settings.auto) return;
-  let text;
-  let state;
-  if (autoError) {
-    text = "Mode auto indisponible";
+  let text = "";
+  let state = "";
+  if (!poseWanted()) {
+    text = "";
+  } else if (poseError) {
+    text = "Détection indisponible";
     state = "error";
   } else if (!detector) {
-    text = "Chargement du mode auto…";
+    text = "Chargement de la détection…";
     state = "loading";
+  } else if (!settings.auto) {
+    text = "";
   } else if (!lastPose || performance.now() - lastPoseAt > 1000) {
     text = "Aucun archer détecté";
     state = "none";
@@ -259,30 +280,46 @@ function updateAutoHud() {
     text = `${looking ? "Regarde l'écran" : "De profil"} · ${Math.round(yaw)}°`;
     state = looking ? "looking" : "away";
   }
+  gaze.hidden = !text;
   gaze.dataset.state = state;
   $("gaze-text").textContent = text;
 }
 
-async function setAuto(on) {
-  settings.auto = on;
-  store("auto", on ? 1 : 0);
-  $("auto-check").checked = on;
-  autoError = "";
-  $("auto-error").hidden = true;
+async function refreshPose() {
+  poseError = "";
+  $("pose-error").hidden = true;
   lastPose = null;
   yaw = null;
   looking = false;
+  autoReplay = null;
   shown = null;
-  updateAutoHud();
-  if (!on || detector) return;
+  updatePoseHud();
+  updateBadge();
+  if (!poseWanted() || detector) return;
   detectorLoading ??= createPoseDetector();
   try {
     detector = await detectorLoading;
   } catch (err) {
     detectorLoading = null;
-    failAuto(err);
+    failPose(err);
   }
-  updateAutoHud();
+  updatePoseHud();
+}
+
+function setAuto(on) {
+  settings.auto = on;
+  store("auto", on ? 1 : 0);
+  $("auto-check").checked = on;
+  $("delay-label").textContent = on ? "Durée du replay" : "Délai";
+  $("buffering").hidden = true;
+  refreshPose();
+}
+
+function setSkeleton(on) {
+  settings.skeleton = on;
+  store("skeleton", on ? 1 : 0);
+  $("skeleton-check").checked = on;
+  refreshPose();
 }
 
 async function tooSlow() {
@@ -294,27 +331,69 @@ async function tooSlow() {
   detectCost = 0;
   previous.landmarker.close();
   if (previous.delegate === "CPU") {
-    failAuto(new Error(`appareil trop lent (${cost} ms par image)`));
+    failPose(new Error(`appareil trop lent (${cost} ms par image)`));
     return;
   }
-  updateAutoHud();
+  updatePoseHud();
   detectorLoading = createPoseDetector("CPU");
   try {
     detector = await detectorLoading;
   } catch (err) {
     detectorLoading = null;
-    failAuto(err);
+    failPose(err);
   }
-  updateAutoHud();
+  updatePoseHud();
 }
 
-function failAuto(err) {
+function failPose(err) {
   detector = null;
   detectorLoading = null;
-  autoError = err?.message || String(err);
-  $("auto-error").textContent = `Mode auto indisponible : ${autoError}`;
-  $("auto-error").hidden = false;
-  updateAutoHud();
+  poseError = err?.message || String(err);
+  $("pose-error").textContent = `Détection du squelette indisponible : ${poseError}`;
+  $("pose-error").hidden = false;
+  updatePoseHud();
+}
+
+function tickAuto(now) {
+  if (!looking || !detector) {
+    if (autoReplay) {
+      autoReplay = null;
+      updateBadge();
+    }
+    if (frames.length) display(frames[frames.length - 1]);
+    return;
+  }
+  if (!autoReplay) startAutoReplay(now);
+  if (!autoReplay) {
+    if (frames.length) display(frames[frames.length - 1]);
+    return;
+  }
+  const r = autoReplay;
+  const dt = now - r.last;
+  r.last = now;
+  if (r.holdUntil) {
+    if (now >= r.holdUntil) {
+      r.pos = r.start;
+      r.holdUntil = 0;
+    }
+  } else {
+    r.pos += dt * settings.replaySpeed;
+    if (r.pos >= r.end) {
+      r.pos = r.end;
+      r.holdUntil = now + REPLAY_PAUSE;
+    }
+  }
+  display(r.list[Math.max(0, frameAt(r.list, r.pos))]);
+}
+
+function startAutoReplay(now) {
+  const end = lookStartedAt || now;
+  const from = frameAt(frames, end - settings.delay * 1000);
+  const to = frameAt(frames, end);
+  const list = frames.slice(Math.max(0, from), to + 1);
+  if (list.length < 2) return;
+  autoReplay = { list, start: list[0].t, end: list[list.length - 1].t, pos: list[0].t, last: now, holdUntil: 0 };
+  updateBadge();
 }
 
 function tickDelayed(now) {
@@ -343,7 +422,7 @@ function updateStats() {
   }
   const span = (frames[frames.length - 1].t - frames[0].t) / 1000;
   const fps = span > 0 ? Math.round((frames.length - 1) / span) : 0;
-  const pose = settings.auto && detector ? ` · squelette ${poseTimes.length} i/s, ${Math.round(detectCost)} ms` : "";
+  const pose = poseWanted() && detector ? ` · squelette ${poseTimes.length} i/s, ${Math.round(detectCost)} ms` : "";
   $("stats").textContent = `${fps} i/s · ${Math.round(bytes / 1048576)} Mo${pose}`;
 }
 
@@ -414,7 +493,16 @@ function step(dir) {
 }
 
 function updateBadge() {
-  $("badge-text").textContent = review ? "Pause" : `Différé ${settings.delay} s`;
+  let text = `Différé ${settings.delay} s`;
+  if (review) text = "Pause";
+  else if (autoReplay) text = `Replay ${speedLabel(settings.replaySpeed)}`;
+  else if (settings.auto) text = "Auto · direct";
+  $("badge-text").textContent = text;
+  $("badge").classList.toggle("replay", Boolean(autoReplay && !review));
+}
+
+function speedLabel(speed) {
+  return speed === 1 ? "1×" : speed === 0.5 ? "½×" : "¼×";
 }
 
 function setDelay(value) {
@@ -598,6 +686,12 @@ $("mirror-check").addEventListener("change", (e) => {
   applyMirror();
 });
 $("auto-check").addEventListener("change", (e) => setAuto(e.target.checked));
+$("skeleton-check").addEventListener("change", (e) => setSkeleton(e.target.checked));
+$("replay-speed-select").addEventListener("change", (e) => {
+  settings.replaySpeed = Number(e.target.value);
+  store("replaySpeed", settings.replaySpeed);
+  updateBadge();
+});
 $("live-check").addEventListener("change", (e) => {
   settings.showLive = e.target.checked;
   store("showLive", settings.showLive ? 1 : 0);
@@ -645,6 +739,8 @@ setDelay(settings.delay);
 applyMirror();
 applyLive();
 resize();
+$("skeleton-check").checked = settings.skeleton;
+$("replay-speed-select").value = String(settings.replaySpeed);
 setAuto(settings.auto);
 requestAnimationFrame(tick);
 

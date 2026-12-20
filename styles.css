@@ -468,3 +468,8 @@ dialog .error {
   color: var(--red);
   font-size: 14px;
 }
+
+.badge.replay .dot {
+  background: #2ea043;
+  animation: none;
+}
