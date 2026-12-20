@@ -1,4 +1,4 @@
-const CACHE = "flecheback-v3";
+const CACHE = "flecheback-v4";
 const ASSETS = [
   "./",
   "./index.html",

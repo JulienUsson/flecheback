@@ -13,6 +13,8 @@ const LOOK_ENTER = 30;
 const LOOK_EXIT = 45;
 const LOOK_HOLD = 500;
 const REPLAY_PAUSE = 700;
+const AUTO_MAX_CLIP = 40;
+const ABSENT_GAP = 1500;
 const REPLAY_SPEEDS = [1, 0.5, 0.25];
 
 const $ = (id) => document.getElementById(id);
@@ -71,6 +73,9 @@ let looking = false;
 let lookSince = 0;
 let lookStartedAt = 0;
 let turnStart = 0;
+let lastTurnAway = 0;
+let lastPersonAt = 0;
+let lastReappear = 0;
 let autoReplay = null;
 
 function frameAt(list, t) {
@@ -120,7 +125,8 @@ function addFrame(frame) {
   while (i > 0 && frames[i - 1].t > frame.t) i--;
   frames.splice(i, 0, frame);
   bytes += frame.blob.size;
-  const keepFrom = performance.now() - (settings.delay + REVIEW_BEFORE) * 1000;
+  const keep = settings.auto ? AUTO_MAX_CLIP + REVIEW_BEFORE : settings.delay + REVIEW_BEFORE;
+  const keepFrom = performance.now() - keep * 1000;
   let drop = 0;
   while (drop < frames.length - 1 && frames[drop].t < keepFrom) {
     bytes -= frames[drop].blob.size;
@@ -229,6 +235,10 @@ function detectPose(now) {
   poseTimes.push(now);
   while (poseTimes[0] < now - 1000) poseTimes.shift();
   const landmarks = result.landmarks?.[0];
+  if (landmarks) {
+    if (now - lastPersonAt > ABSENT_GAP) lastReappear = now;
+    lastPersonAt = now;
+  }
   lastPose = landmarks ? compactPose(landmarks) : null;
   lastPoseAt = now;
   updateLook(lastPose ? headYaw(lastPose) : null, now);
@@ -249,6 +259,7 @@ function updateLook(value, now) {
   if (now - lookSince >= (wants ? LOOK_HOLD : 300)) {
     looking = wants;
     if (looking) lookStartedAt = turnStart || lookSince;
+    else lastTurnAway = lookSince;
     turnStart = 0;
     lookSince = 0;
     updatePoseHud();
@@ -292,6 +303,9 @@ async function refreshPose() {
   yaw = null;
   looking = false;
   autoReplay = null;
+  lastTurnAway = 0;
+  lastPersonAt = 0;
+  lastReappear = 0;
   shown = null;
   updatePoseHud();
   updateBadge();
@@ -310,7 +324,10 @@ function setAuto(on) {
   settings.auto = on;
   store("auto", on ? 1 : 0);
   $("auto-check").checked = on;
-  $("delay-label").textContent = on ? "Durée du replay" : "Délai";
+  $("auto-options").hidden = !on;
+  $("delay-range").disabled = on;
+  $("delay-field").classList.toggle("disabled", on);
+  for (const id of ["delay-minus", "delay-value", "delay-plus"]) $(id).hidden = on;
   $("buffering").hidden = true;
   refreshPose();
 }
@@ -388,7 +405,7 @@ function tickAuto(now) {
 
 function startAutoReplay(now) {
   const end = lookStartedAt || now;
-  const from = frameAt(frames, end - settings.delay * 1000);
+  const from = frameAt(frames, Math.max(lastTurnAway, lastReappear, end - AUTO_MAX_CLIP * 1000));
   const to = frameAt(frames, end);
   const list = frames.slice(Math.max(0, from), to + 1);
   if (list.length < 2) return;

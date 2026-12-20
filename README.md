@@ -25,10 +25,11 @@ directement sur le téléphone :
 
 - **Afficher le squelette** : dessine le squelette sur l'image (côté gauche en jaune,
   côté droit en bleu), en différé comme en mode Revoir.
-- **Mode auto** : remplace le différé. L'écran montre le direct ; quand l'archer tourne
-  la tête vers l'écran, l'app rejoue en boucle les dernières secondes avant ce mouvement
-  (durée réglée par − / +, vitesse 1×, ½× ou ¼× dans les Réglages), puis revient au
-  direct quand il se détourne. Le regard est déduit de la position du nez entre les
+- **Mode auto** : remplace le différé (le réglage du délai est alors désactivé). L'écran
+  montre le direct ; quand l'archer tourne la tête vers l'écran, l'app rejoue en boucle
+  tout ce qui s'est passé depuis la dernière fois qu'il s'en est détourné (ou depuis
+  son retour dans le champ, 40 s au plus), à la vitesse choisie (1×, ½× ou ¼×), puis
+  revient au direct quand il se détourne. Le regard est déduit de la position du nez entre les
   oreilles, fiable à plusieurs mètres : placez le téléphone nettement sur le côté.
 
 La bibliothèque (`vendor/mediapipe`, licence Apache 2.0, version 1.5.0 du paquet npm
