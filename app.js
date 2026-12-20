@@ -35,7 +35,11 @@ const settings = {
   delay: clampDelay(stored("delay", 8)),
   quality: QUALITIES[stored("quality", "720")] ? stored("quality", "720") : "720",
   fps: [24, 30, 60].includes(Number(stored("fps", 30))) ? Number(stored("fps", 30)) : 30,
-  mirror: stored("mirror", "0") === "1",
+  mirror: false,
+  mirrorFor: {
+    user: stored("mirror:user", "1") === "1",
+    environment: stored("mirror:environment", "0") === "1",
+  },
   showLive: stored("showLive", "1") === "1",
   deviceId: stored("deviceId", ""),
   auto: stored("auto", "0") === "1",
@@ -533,7 +537,16 @@ function setDelay(value) {
   updateBadge();
 }
 
+function cameraFacing() {
+  const track = stream?.getVideoTracks()[0];
+  const mode = track?.getSettings().facingMode;
+  if (mode) return mode === "environment" ? "environment" : "user";
+  return /back|rear|arrière|environment/i.test(track?.label ?? "") ? "environment" : "user";
+}
+
 function applyMirror() {
+  settings.mirror = settings.mirrorFor[cameraFacing()];
+  $("mirror-check").checked = settings.mirror;
   live.classList.toggle("mirror", settings.mirror);
   shown = null;
 }
@@ -567,6 +580,7 @@ async function startCamera() {
   stream = next;
   live.srcObject = next;
   await live.play();
+  applyMirror();
   await listCameras();
 }
 
@@ -698,8 +712,9 @@ $("fps-select").addEventListener("change", (e) => {
   restartCamera();
 });
 $("mirror-check").addEventListener("change", (e) => {
-  settings.mirror = e.target.checked;
-  store("mirror", settings.mirror ? 1 : 0);
+  const facing = cameraFacing();
+  settings.mirrorFor[facing] = e.target.checked;
+  store(`mirror:${facing}`, e.target.checked ? 1 : 0);
   applyMirror();
 });
 $("auto-check").addEventListener("change", (e) => setAuto(e.target.checked));
@@ -750,7 +765,6 @@ window.addEventListener("resize", resize);
 
 $("quality-select").value = settings.quality;
 $("fps-select").value = String(settings.fps);
-$("mirror-check").checked = settings.mirror;
 $("live-check").checked = settings.showLive;
 setDelay(settings.delay);
 applyMirror();
